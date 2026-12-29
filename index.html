@@ -34,6 +34,10 @@
             background:#ff5d8f;color:#fff;cursor:pointer;box-shadow:0 6px 24px rgba(255,93,143,.5)}
   #startBtn:active{transform:scale(.96)}
   .hidden{display:none!important}
+  #shotBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:210px;z-index:30;
+           padding:14px 34px;font-size:19px;font-weight:800;border:none;border-radius:16px;
+           background:#ffd166;color:#5b3a00;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+  @media (orientation:landscape){#shotBtn{bottom:160px}}
 </style>
 </head>
 <body>
@@ -42,20 +46,15 @@
 <div id="joyBase" class="hidden"><div id="joyKnob"></div></div>
 <div id="dashBtn" class="btn hidden">衝刺</div>
 <div id="ultBtn" class="btn hidden">大招</div>
+<button id="shotBtn" class="hidden">📸 截圖分享</button>
 <div id="menu">
   <h1>⭐ Abubu Star Catch</h1>
   <p>左手搖桿移動，右手衝刺。吃星星升級衝刺，Lv5 放大招！</p>
-  <div class="rowLabel">遊戲時間</div>
-  <div class="opts" id="timeOpts">
-    <button class="opt" data-v="50">簡單 50秒</button>
-    <button class="opt sel" data-v="40">普通 40秒</button>
-    <button class="opt" data-v="35">困難 35秒</button>
-  </div>
-  <div class="rowLabel">衝刺 Lv5 需要星星</div>
-  <div class="opts" id="lv5Opts">
-    <button class="opt" data-v="80">簡單 80顆</button>
-    <button class="opt sel" data-v="100">普通 100顆</button>
-    <button class="opt" data-v="120">困難 120顆</button>
+  <div class="rowLabel">選擇模式</div>
+  <div class="opts" id="modeOpts">
+    <button class="opt" data-t="50" data-s="80">簡單<br><small>50秒・80顆</small></button>
+    <button class="opt sel" data-t="40" data-s="100">普通<br><small>40秒・100顆</small></button>
+    <button class="opt" data-t="35" data-s="120">困難<br><small>35秒・120顆</small></button>
   </div>
   <button id="startBtn">START</button>
 </div>
@@ -145,9 +144,11 @@ let minis=[],particles=[],floaters=[],afterimages=[];
 let score=0,timeLeft=40,roundSeconds=40,lv5Stars=100,combo=0,comboTimer=0,starsEaten=0;
 let dashLevel=1,dashing=false,dashTimer=0,dashCooldown=0,dashDir={x:1,y:0},lastDir={x:1,y:0};
 let ultActive=false,ultTimer=0,ultTargets=[],ultUsed=false,ultExploded=false;
-let stars=[],starTimer=0,ultCharge=0;
+let stars=[],starTimer=0,ultCharge=0,lastBlueSpawned=false;
+function modeName(){return roundSeconds>=50?'簡單模式':(roundSeconds>=40?'普通模式':'困難模式');}
 function spawnInterval(){ // easy 1.6s, normal +10% freq, hard +10% more
-  return roundSeconds>=50?1.6:(roundSeconds>=40?1.6/1.1:1.6/1.21);}
+  return roundSeconds>=50?1.6:(roundSeconds>=40?1.6/1.1:1.6/(1.21*1.12));}
+function specialFactor(){return roundSeconds<40?1/(1.1*1.2):1;} // hard: red/blue stars +10% freq
 function canUlt(){return dashLevel>=5&&ultCharge>=lv5Stars;}
 const DASH_FRAC=[.14,.22,.31,.40,.50];
 const topY=()=>110,botY=()=>H-40;
@@ -167,20 +168,20 @@ function sparkles(x,y,color,n){for(let i=0;i<n;i++){const a=rand(0,Math.PI*2),sp
   particles.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:rand(.4,.9),max:.9,color,size:rand(2,5)});}}
 function floater(text,x,y,color){floaters.push({text,x,y,life:.9,color});}
 function addCombo(){combo++;comboTimer=3;
-  if(!special.active)special.timer=Math.min(special.timer,Math.max(1.5,9-combo*.7));}
-function eatStar(){starsEaten++;ultCharge++;addCombo();
+  if(!special.active)special.timer=Math.min(special.timer,Math.max(1.5,9-combo*.7)*specialFactor());}
+function eatStar(){starsEaten++;ultCharge++;addCombo();updateUltBtn();
   let nl=1;for(let lv=1;lv<=5;lv++)if(starsEaten>=threshold(lv))nl=lv;
   if(nl>dashLevel){dashLevel=nl;sfx.levelup();sparkles(player.x,player.y,'#a5f3fc',24);
     if(dashLevel>=5){shake=Math.max(shake,8);}updateUltBtn();}}
 
-function explodeSpecial(){special.active=false;special.timer=Math.max(1.5,9-combo*.7);
+function explodeSpecial(){special.active=false;special.timer=Math.max(1.5,9-combo*.7)*specialFactor();
   score+=SPECIAL_BONUS;floater('+5',215,66,'#ff5d8f');eatStar();shake=16;sfx.explosion();
   sparkles(special.x,special.y,'#ff5d8f',36);sparkles(special.x,special.y,'#ffd166',24);
   const n=1+Math.floor(Math.random()*20);
   for(let i=0;i<n;i++){const a=rand(0,Math.PI*2),sp=rand(220,560);
     minis.push({x:special.x+Math.cos(a)*10,y:special.y+Math.sin(a)*10,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,
       life:rand(5,8),age:0,kind:'score',spin:rand(-6,6),rot:rand(0,6.28)});}}
-function explodeTime(){timeStar.active=false;timeStar.timer=13;shake=Math.max(shake,10);sfx.time();
+function explodeTime(){timeStar.active=false;timeStar.timer=13*specialFactor();shake=Math.max(shake,10);sfx.time();
   sparkles(timeStar.x,timeStar.y,'#67e8f9',30);
   const n=3+Math.floor(Math.random()*8);
   for(let i=0;i<n;i++){const a=rand(0,Math.PI*2),sp=rand(220,520);
@@ -192,9 +193,9 @@ function startUlt(){ultActive=true;ultUsed=true;ultTimer=0;ultTargets=[];ultExpl
   for(const st of stars)ultTargets.push({x:st.x,y:st.y,kind:'score',value:1,color:'#ffd166',size:STAR_R});
   stars=[];
   if(special.active){ultTargets.push({x:special.x,y:special.y,kind:'explode_score',value:SPECIAL_BONUS,color:'#ff5d8f',size:SPECIAL_R});
-    special.active=false;special.timer=9;}
+    special.active=false;special.timer=9*specialFactor();}
   if(timeStar.active){ultTargets.push({x:timeStar.x,y:timeStar.y,kind:'explode_time',value:0,color:'#22d3ee',size:SPECIAL_R});
-    timeStar.active=false;timeStar.timer=13;}
+    timeStar.active=false;timeStar.timer=13*specialFactor();}
   for(const m of minis)ultTargets.push({x:m.x,y:m.y,kind:m.kind,value:1,color:m.kind==='time'?'#67e8f9':'#ffe9a8',size:MINI_R});
   minis=[];sfx.ult();updateUltBtn();}
 function ultExplode(){
@@ -261,27 +262,42 @@ let timeChoice=40,lv5Choice=100;
 function bindOpts(id,fn){document.querySelectorAll('#'+id+' .opt').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#'+id+' .opt').forEach(x=>x.classList.remove('sel'));
   b.classList.add('sel');fn(parseFloat(b.dataset.v));audioInit();sfx.mini();});}
-bindOpts('timeOpts',v=>timeChoice=v);bindOpts('lv5Opts',v=>lv5Choice=v);
+document.querySelectorAll('#modeOpts .opt').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#modeOpts .opt').forEach(x=>x.classList.remove('sel'));
+  b.classList.add('sel');timeChoice=parseFloat(b.dataset.t);lv5Choice=parseFloat(b.dataset.s);
+  audioInit();sfx.mini();});
 document.getElementById('startBtn').onclick=()=>{audioInit();roundSeconds=timeChoice;lv5Stars=lv5Choice;
   document.getElementById('menu').classList.add('hidden');
   ['controlBar','joyBase','dashBtn','ultBtn'].forEach(id=>document.getElementById(id).classList.remove('hidden'));
   started=true;resize();reset();setBgm('normal');};
-function backToMenu(){started=false;finished=false;resize();
+function backToMenu(){started=false;finished=false;document.getElementById('shotBtn').classList.add('hidden');resize();
   document.getElementById('menu').classList.remove('hidden');
   ['controlBar','joyBase','dashBtn','ultBtn'].forEach(id=>document.getElementById(id).classList.add('hidden'));
   if(bgmTimer){clearInterval(bgmTimer);bgmTimer=null;}bgmMode='normal';}
 canvas.addEventListener('pointerdown',()=>{if(finished)backToMenu();});
+document.getElementById('shotBtn').addEventListener('click',async e=>{
+  e.stopPropagation();
+  draw(); // ensure a fresh frame is captured
+  canvas.toBlob(async blob=>{
+    const file=new File([blob],'abubu-star-catch-'+score+'.png',{type:'image/png'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:'Abubu Star Catch',text:modeName()+' 得分 '+score+'！'});return;}catch(err){}
+    }
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  },'image/png');
+});
 
 function reset(){player={x:W/2,y:H/2+40};score=0;timeLeft=roundSeconds;finished=false;
-  special={x:0,y:0,active:false,timer:5};timeStar={x:0,y:0,active:false,timer:8};
-  minis=[];particles=[];floaters=[];afterimages=[];combo=0;comboTimer=0;starsEaten=0;stars=[];starTimer=0;ultCharge=0;
+  special={x:0,y:0,active:false,timer:5*specialFactor()};timeStar={x:0,y:0,active:false,timer:8*specialFactor()};
+  minis=[];particles=[];floaters=[];afterimages=[];combo=0;comboTimer=0;starsEaten=0;stars=[];starTimer=0;ultCharge=0;lastBlueSpawned=false;
   dashLevel=1;dashing=false;dashCooldown=0;ultActive=false;ultUsed=false;ultTargets=[];shake=0;
   placeStar();placeStar();placeStar();updateUltBtn();if(bgmGain)bgmGain.gain.value=1;setBgm('normal');}
 
 // ---------- Update ----------
 let lastT=performance.now();
 function frame(now){requestAnimationFrame(frame);
-  let dt=Math.min((now-lastT)/1000,.05);lastT=now;elapsed+=dt;
+  let dt=Math.min((now-lastT)/1000,.05);lastT=now;if(!finished)elapsed+=dt;else shake=0;
   if(started&&!finished){
     if(ultActive){ultTimer+=dt;
       if(ultTimer>=.72&&!ultExploded){ultExploded=true;ultExplode();}
@@ -310,7 +326,12 @@ function update(dt){
   starTimer-=dt;
   if(starTimer<=0){placeStar();starTimer=spawnInterval();}
   timeLeft=Math.max(0,timeLeft-dt);
-  setBgm(timeLeft<=5?'tense':(dashLevel>=5?'hot':'normal'));
+  if(roundSeconds<40&&!lastBlueSpawned&&timeLeft<=5&&timeLeft>0){
+    lastBlueSpawned=true;
+    if(!timeStar.active)placeSpecial(timeStar);
+    sparkles(timeStar.x,timeStar.y,'#67e8f9',24);sfx.time();
+  }
+  setBgm(timeLeft<=5?'tense':(canUlt()?'hot':'normal'));
 
   let dir={x:joyVec.x,y:joyVec.y};
   if(!dir.x&&!dir.y){dir={x:(keys['d']||keys['arrowright']?1:0)-(keys['a']||keys['arrowleft']?1:0),
@@ -341,7 +362,7 @@ function update(dt){
       if(m.kind==='time'){timeLeft+=1;floater('+1s',55,66,'#67e8f9');sparkles(m.x,m.y,'#67e8f9',6);sfx.time();}
       else{score++;floater('+1',215,66,'#ffd166');sparkles(m.x,m.y,'#ffe9a8',5);sfx.mini();}
       eatStar();minis.splice(i,1);}}
-  if(timeLeft<=0){finished=true;updateUltBtn();setBgm('normal');if(bgmGain)bgmGain.gain.value=.4;sfx.levelup();sparkles(player.x,player.y,'#ffd166',40);}
+  if(timeLeft<=0){finished=true;shake=0;document.getElementById('shotBtn').classList.remove('hidden');updateUltBtn();setBgm('normal');if(bgmGain)bgmGain.gain.value=.4;sfx.levelup();sparkles(player.x,player.y,'#ffd166',40);}
 }
 
 // ---------- Draw ----------
@@ -440,7 +461,7 @@ function draw(){
     if(finished){ctx.fillStyle='rgba(5,8,14,.88)';
       const bw=Math.min(460,W-40);ctx.fillRect((W-bw)/2,H/2-70,bw,150);
       ctx.fillStyle='#fff';ctx.textAlign='center';
-      ctx.font='700 34px sans-serif';ctx.fillText('Time up! Score: '+score,W/2,H/2-25);
+      ctx.font='700 34px sans-serif';ctx.fillText(modeName()+'  Score: '+score,W/2,H/2-25);
       ctx.font='400 21px sans-serif';ctx.fillStyle='#cbd5e1';
       ctx.fillText('Tap anywhere to return to menu',W/2,H/2+25);ctx.textAlign='left';}
   }
